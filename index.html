@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="ja" class="antialiased">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ultimate Flashcards v1.1</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class', // Enable class-based dark mode
+            theme: {
+                extend: {
+                    colors: {
+                        darkBg: '#1a202c', // Custom dark background
+                        darkCard: '#2d3748' // Custom dark card color
+                    }
+                }
+            }
+        }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* Custom Styles for iPad/iOS Optimization */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            touch-action: manipulation; /* Improve touch response */
+        }
+        
+        /* Dark Mode Base Styles */
+        body.dark-mode {
+            background-color: #1a202c; /* Slate-900 like */
+            color: #e2e8f0;
+        }
+        
+        /* Fire Effect for Streak */
+        .fire-text {
+            color: #ff4500;
+            text-shadow: 0 0 5px #ffeb3b, 0 0 10px #ff9800, 0 0 15px #ff4500;
+            animation: burn 1.5s infinite alternate;
+        }
+        @keyframes burn {
+            from { text-shadow: 0 0 5px #ffeb3b, 0 0 10px #ff9800; }
+            to { text-shadow: 0 0 2px #ffeb3b, 0 0 5px #ff9800, 0 0 7px #ff4500; }
+        }
+
+        /* Smooth Transitions */
+        .transition-all { transition: all 0.3s ease; }
+        
+        /* Hidden Scrollbar for neatness */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Flip Animation */
+        .perspective { perspective: 1000px; }
+        .flip-card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            text-align: center;
+            transition: transform 0.6s;
+            transform-style: preserve-3d;
+        }
+        .flip-card.flipped .flip-card-inner { transform: rotateY(180deg); }
+        .flip-card-front, .flip-card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-radius: 1rem;
+            /* Padding and Colors handled by Tailwind classes now for better dark mode control */
+        }
+        .flip-card-back { transform: rotateY(180deg); }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 h-screen flex flex-col overflow-hidden transition-all" id="appBody">
+
+    <header class="flex justify-between items-center p-4 bg-white shadow-sm z-10 dark:bg-gray-800 transition-all" id="header">
+        <div class="flex items-center space-x-2">
+            <button onclick="toggleMenu()" class="p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700">
+                <i class="fas fa-bars text-xl"></i>
+            </button>
+            <button onclick="toggleMenu()" id="homeBtn" class="hidden p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 text-blue-600 dark:text-blue-400">
+                <i class="fas fa-home text-xl"></i>
+            </button>
+            <h1 class="text-lg font-bold truncate max-w-[150px] ml-2" id="deckTitle">単語帳</h1>
+        </div>
+        <div class="flex items-center space-x-4">
+            <div id="streakDisplay" class="flex items-center font-bold text-sm">
+                <i class="fas fa-fire mr-1 text-gray-400"></i> <span id="streakCount">0</span>日
+            </div>
+            <button onclick="toggleDarkMode()" class="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700">
+                <i class="fas fa-moon"></i>
+            </button>
+        </div>
+    </header>
+
+    <div id="menuOverlay" class="fixed inset-0 bg-black bg-opacity-50 z-40 hidden" onclick="toggleMenu()"></div>
+    <div id="sideMenu" class="fixed left-0 top-0 h-full w-80 bg-white dark:bg-gray-800 shadow-2xl transform -translate-x-full transition-transform duration-300 z-50 overflow-y-auto p-6">
+        <h2 class="text-2xl font-bold mb-6 dark:text-white">Menu</h2>
+        
+        <div class="space-y-4">
+            <button onclick="showSection('study')" class="w-full text-left p-3 rounded hover:bg-gray-100 dark:hover:bg-gray-700 dark:text-gray-200"><i class="fas fa-graduation-cap w-8"></i> 学習ホーム</button>
+            <button onclick="showSection('stats')" class="w-full text-left p-3 rounded hover:bg-gray-100 dark:hover:bg-gray-700 dark:text-gray-200"><i class="fas fa-chart-bar w-8"></i> 統計ダッシュボード</button>
+            <button onclick="showSection('decks')" class="w-full text-left p-3 rounded hover:bg-gray-100 dark:hover:bg-gray-700 dark:text-gray-200"><i class="fas fa-layer-group w-8"></i> 単語帳管理 / CSV</button>
+            <button onclick="showSection('settings')" class="w-full text-left p-3 rounded hover:bg-gray-100 dark:hover:bg-gray-700 dark:text-gray-200"><i class="fas fa-cog w-8"></i> 設定</button>
+        </div>
+
+        <hr class="my-6 border-gray-300 dark:border-gray-600">
+        
+        <div class="text-sm text-gray-500 dark:text-gray-400">
+            <p>Ver 1.1.0 (Dark Mode Fix)</p>
+            <p class="mt-2">Storage: Local</p>
+        </div>
+    </div>
+
+    <main class="flex-1 relative overflow-hidden" id="mainContent">
+        
+        <section id="studySection" class="absolute inset-0 flex flex-col p-4 pb-24 transition-all duration-300">
+            
+            <div class="flex justify-between items-center mb-4 px-2">
+                <div class="text-sm text-gray-500 dark:text-gray-400">
+                    残: <span id="queueCount" class="font-bold">0</span>枚
+                </div>
+                <div class="flex space-x-2">
+                    <button onclick="toggleShuffle()" id="shuffleBtn" class="px-3 py-1 text-xs rounded bg-gray-200 dark:bg-gray-700 dark:text-gray-200 font-bold">
+                        <i class="fas fa-sort-numeric-down"></i> 順に出題
+                    </button>
+                    <button onclick="toggleReverse()" id="reverseBtn" class="px-3 py-1 text-xs rounded bg-gray-200 dark:bg-gray-700 dark:text-gray-200 font-bold">
+                        通常モード
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex-1 flex justify-center items-center perspective w-full max-w-2xl mx-auto">
+                <div id="flashcard" class="flip-card w-full h-full max-h-[60vh] relative cursor-pointer" onclick="handleCardTap()">
+                    <div class="flip-card-inner shadow-xl rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+                        
+                        <div class="flip-card-front flex flex-col justify-center items-center p-6 bg-white dark:bg-gray-800 rounded-2xl">
+                            <div class="absolute top-4 left-4 text-xs text-gray-400" id="cardNo">No.1</div>
+                            <div class="absolute top-4 right-4 text-2xl" id="cardEmoji">📘</div>
+                            
+                            <div class="flex-1 flex items-center justify-center w-full">
+                                <h2 id="cardFrontText" class="text-4xl md:text-5xl font-bold text-center break-words dark:text-white">Ready?</h2>
+                            </div>
+                            
+                            <div id="oniInputArea" class="w-full mt-4 hidden" onclick="event.stopPropagation()">
+                                <input type="text" id="oniInput" placeholder="答えを入力..." class="w-full p-3 rounded border border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-white text-center text-lg">
+                            </div>
+                        </div>
+
+                        <div class="flip-card-back bg-white dark:bg-gray-800 flex flex-col justify-start pt-10 p-6 overflow-y-auto rounded-2xl">
+                            <h3 id="cardBackMain" class="text-3xl font-bold mb-4 text-blue-600 dark:text-blue-400 text-center">Answer</h3>
+                            
+                            <div class="w-full text-left space-y-4 mt-4">
+                                <div class="p-3 bg-gray-100 dark:bg-gray-700 rounded-lg">
+                                    <p class="text-xs text-gray-500 dark:text-gray-400 mb-1">例文</p>
+                                    <p id="cardExample" class="text-lg italic dark:text-gray-200">Example sentence here.</p>
+                                </div>
+                                <div class="p-3 bg-gray-100 dark:bg-gray-700 rounded-lg">
+                                    <p class="text-xs text-gray-500 dark:text-gray-400 mb-1">和訳</p>
+                                    <p id="cardTranslation" class="text-md dark:text-gray-200">例文の和訳がここに入ります。</p>
+                                </div>
+                            </div>
+                            
+                            <button onclick="playTTS(event)" class="mt-6 p-3 rounded-full bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-800">
+                                <i class="fas fa-volume-up"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="fixed bottom-0 left-0 w-full p-4 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 safe-area-pb">
+                <div class="max-w-2xl mx-auto">
+                    <div id="revealControls" class="w-full">
+                        <button onclick="handleCardTap()" class="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-lg text-lg">
+                            答えを表示
+                        </button>
+                    </div>
+
+                    <div id="evalControls" class="hidden flex flex-col space-y-2">
+                        <div class="flex space-x-2 w-full h-14">
+                            <button onclick="undoLastAction()" class="w-12 flex items-center justify-center rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600">
+                                <i class="fas fa-undo"></i>
+                            </button>
+                            
+                            <button onclick="processReview(4)" class="flex-1 bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-200 hover:bg-red-200 dark:hover:bg-red-800 rounded-lg font-bold text-sm flex flex-col justify-center items-center">
+                                忘れた<span class="text-xs opacity-75">20枚後</span>
+                            </button>
+                            <button onclick="processReview(3)" class="flex-1 bg-yellow-100 dark:bg-yellow-900 text-yellow-800 dark:text-yellow-200 hover:bg-yellow-200 dark:hover:bg-yellow-800 rounded-lg font-bold text-sm flex flex-col justify-center items-center">
+                                自信なし<span class="text-xs opacity-75">1日後</span>
+                            </button>
+                            <button onclick="processReview(2)" class="flex-1 bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-200 hover:bg-green-200 dark:hover:bg-green-800 rounded-lg font-bold text-sm flex flex-col justify-center items-center">
+                                普通<span class="text-xs opacity-75">2日後</span>
+                            </button>
+                            <button onclick="processReview(1)" class="flex-1 bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 hover:bg-blue-200 dark:hover:bg-blue-800 rounded-lg font-bold text-sm flex flex-col justify-center items-center">
+                                完璧<span class="text-xs opacity-75">終了</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="statsSection" class="absolute inset-0 bg-white dark:bg-gray-900 p-4 overflow-y-auto hidden">
+            <h2 class="text-2xl font-bold mb-4 dark:text-white">統計ダッシュボード</h2>
+            
+            <div class="grid grid-cols-2 gap-4 mb-6">
+                <div class="p-4 bg-gray-100 dark:bg-gray-800 rounded-xl">
+                    <p class="text-xs text-gray-500 dark:text-gray-400">総学習時間</p>
+                    <p class="text-2xl font-bold dark:text-white" id="totalStudyTime">0h 0m</p>
+                </div>
+                <div class="p-4 bg-gray-100 dark:bg-gray-800 rounded-xl">
+                    <p class="text-xs text-gray-500 dark:text-gray-400">習熟単語数</p>
+                    <p class="text-2xl font-bold text-blue-600 dark:text-blue-400" id="masteredCount">0</p>
+                </div>
+            </div>
+
+            <div class="mb-6">
+                <h3 class="font-bold mb-2 dark:text-white">週間学習推移</h3>
+                <canvas id="weeklyChart" height="200"></canvas>
+            </div>
+
+            <div class="mb-6">
+                <h3 class="font-bold mb-2 dark:text-white">習熟度分布</h3>
+                <canvas id="distChart" height="200"></canvas>
+            </div>
+        </section>
+
+        <section id="decksSection" class="absolute inset-0 bg-white dark:bg-gray-900 p-4 overflow-y-auto hidden">
+            <h2 class="text-2xl font-bold mb-4 dark:text-white">単語帳管理</h2>
+
+            <div class="mb-6 p-4 border border-dashed border-gray-400 dark:border-gray-600 rounded-xl text-center">
+                <h3 class="font-bold mb-2 dark:text-white">CSVインポート</h3>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">Format: No,単語,意味,例文,和訳,絵文字</p>
+                <input type="file" id="csvFileInput" accept=".csv" class="hidden" onchange="handleFileImport(this)">
+                <button onclick="document.getElementById('csvFileInput').click()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg mb-2">
+                    <i class="fas fa-file-upload"></i> ファイルを選択
+                </button>
+                <div class="text-sm text-gray-500 dark:text-gray-400">または</div>
+                <textarea id="csvPasteArea" placeholder="ここにCSVテキストを貼り付け..." class="w-full h-24 mt-2 p-2 border rounded dark:bg-gray-800 dark:border-gray-700 dark:text-white text-xs"></textarea>
+                <button onclick="handleTextImport()" class="mt-2 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 px-4 py-2 rounded text-sm font-bold dark:text-white">テキストからインポート</button>
+            </div>
+
+            <div class="mb-6">
+                <h3 class="font-bold mb-2 dark:text-white">データ管理</h3>
+                <button onclick="exportData()" class="w-full mb-2 border border-blue-600 text-blue-600 dark:text-blue-400 px-4 py-2 rounded-lg font-bold hover:bg-blue-50 dark:hover:bg-gray-800">
+                    <i class="fas fa-file-download"></i> 現在のデータをバックアップ(JSON)
+                </button>
+                <button onclick="resetAllData()" class="w-full border border-red-500 text-red-500 px-4 py-2 rounded-lg text-sm hover:bg-red-50 dark:hover:bg-gray-800">
+                    データを全消去
+                </button>
+            </div>
+
+            <h3 class="font-bold mb-2 dark:text-white">登録データ一覧</h3>
+            <div id="deckList" class="space-y-2 text-sm dark:text-gray-200">
+                </div>
+        </section>
+
+        <section id="settingsSection" class="absolute inset-0 bg-white dark:bg-gray-900 p-4 overflow-y-auto hidden">
+            <h2 class="text-2xl font-bold mb-4 dark:text-white">設定</h2>
+            
+            <div class="space-y-4 dark:text-white">
+                <div class="flex items-center justify-between p-3 bg-gray-100 dark:bg-gray-800 rounded-lg">
+                    <span>鬼モード (和→英 入力)</span>
+                    <input type="checkbox" id="oniModeToggle" onchange="toggleOniMode()" class="w-6 h-6 accent-blue-600">
+                </div>
+                
+                <div class="flex items-center justify-between p-3 bg-gray-100 dark:bg-gray-800 rounded-lg">
+                    <span>読み上げ (TTS)</span>
+                    <input type="checkbox" id="ttsToggle" checked class="w-6 h-6 accent-blue-600">
+                </div>
+
+                <div class="p-3 bg-gray-100 dark:bg-gray-800 rounded-lg">
+                    <span class="block mb-2">学習リマインダー通知</span>
+                    <button onclick="requestNotification()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm">通知を許可する</button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+<script>
+/**
+ * APP STATE & DATA STRUCTURE
+ */
+let appState = {
+    cards: [], // {id, no, word, meaning, example, trans, emoji, status(new/learning/mastered), nextReview, interval, history[]}
+    queue: [], // Current session queue
+    history: [], // Undo stack
+    settings: {
+        darkMode: false,
+        oniMode: false, // Type answer
+        reverseMode: false, // Meaning -> Word
+        shuffle: true,
+        tts: true,
+        lastStudyDate: null,
+        streak: 0,
+        totalTimeSec: 0
+    },
+    stats: {
+        daily: {}, // "YYYY-MM-DD": count
+        mastered: 0
+    }
+};
+
+// Temporary session variables
+let currentCard = null;
+let isFlipped = false;
+let studyTimerInterval = null;
+let sessionStartTime = Date.now();
+
+/**
+ * INITIALIZATION
+ */
+window.onload = () => {
+    loadData();
+    initUI();
+    startStudyTimer();
+    checkStreak();
+    updateDashboard();
+    
+    // Setup Menu Transition
+    document.getElementById('sideMenu').classList.remove('-translate-x-full');
+    document.getElementById('sideMenu').classList.add('-translate-x-full'); // Reset
+};
+
+function initUI() {
+    renderStreak();
+    // Apply initial dark mode state based on loaded settings
+    if (appState.settings.darkMode) {
+        document.documentElement.classList.add('dark');
+        document.body.classList.add('dark-mode');
+    } else {
+        document.documentElement.classList.remove('dark');
+        document.body.classList.remove('dark-mode');
+    }
+
+    if (appState.cards.length === 0) {
+        showSection('decks'); // Prompt import if empty
+    } else {
+        prepareSession();
+    }
+    
+    // Restore toggle states
+    document.getElementById('oniModeToggle').checked = appState.settings.oniMode;
+    document.getElementById('ttsToggle').checked = appState.settings.tts;
+}
+
+/**
+ * CORE LOGIC: SM-2 ALGORITHM ADAPTATION
+ */
+function scheduleCard(card, quality) {
+    const now = new Date();
+    let nextDate = new Date();
+    
+    // Save history
+    if(!card.history) card.history = [];
+    card.history.push({ date: now.toISOString(), quality: quality });
+
+    if (quality === 1) { // Perfect -> Mastered
+        card.status = 'mastered';
+        card.interval = 9999;
+        card.nextReview = null; // No next review
+        appState.stats.mastered++;
+    } else if (quality === 2) { // Good -> 2 days
+        card.status = 'learning';
+        card.interval = 2;
+        nextDate.setDate(now.getDate() + 2);
+        card.nextReview = nextDate.getTime();
+    } else if (quality === 3) { // Hard -> 1 day
+        card.status = 'learning';
+        card.interval = 1;
+        nextDate.setDate(now.getDate() + 1);
+        card.nextReview = nextDate.getTime();
+    } else if (quality === 4) { // Forgot -> Re-queue
+        card.status = 'learning';
+        card.interval = 0;
+        card.nextReview = now.getTime(); // Due immediately
+        
+        // Logic to insert 20 cards later in current queue
+        if (appState.queue.length > 20) {
+            appState.queue.splice(20, 0, card);
+        } else {
+            appState.queue.push(card); // Put at end if < 20
+        }
+        return; // Don't save to main array yet, handled in queue loop
+    }
+    
+    saveData();
+}
+
+function prepareSession() {
+    // Filter due cards
+    const now = Date.now();
+    
+    // 1. Get cards due or new
+    let dueCards = appState.cards.filter(c => {
+        if (c.status === 'mastered') return false;
+        if (!c.nextReview) return true; // New
+        return c.nextReview <= now;
+    });
+
+    // Sort by priority (Overdue first)
+    dueCards.sort((a, b) => (a.nextReview || 0) - (b.nextReview || 0));
+
+    // If it's the VERY FIRST RUN (no history), randomize fully for assessment
+    const isFirstRun = appState.cards.every(c => !c.history || c.history.length === 0);
+    
+    if (isFirstRun || appState.settings.shuffle) {
+        // Shuffle if requested or first run
+        shuffleArray(dueCards);
+    }
+
+    appState.queue = dueCards;
+    updateQueueCount();
+    loadNextCard();
+}
+
+function loadNextCard() {
+    if (appState.queue.length === 0) {
+        alert("今日の学習は完了しました！\nお疲れ様でした！");
+        showSection('stats');
+        return;
+    }
+
+    currentCard = appState.queue.shift();
+    isFlipped = false;
+    
+    // Update UI
+    const card = document.getElementById('flashcard');
+    card.classList.remove('flipped');
+    document.getElementById('revealControls').classList.remove('hidden');
+    document.getElementById('evalControls').classList.add('hidden');
+    document.getElementById('oniInputArea').classList.add('hidden');
+
+    // Content
+    document.getElementById('cardNo').innerText = `No.${currentCard.no}`;
+    document.getElementById('cardEmoji').innerText = currentCard.emoji || '📄';
+    
+    // Mode Logic
+    const isReverse = appState.settings.reverseMode;
+    const isOni = appState.settings.oniMode;
+    
+    // Front Text
+    if (isReverse) {
+        document.getElementById('cardFrontText').innerText = currentCard.meaning;
+    } else {
+        document.getElementById('cardFrontText').innerText = currentCard.word;
+    }
+    
+    // Back Content
+    document.getElementById('cardBackMain').innerText = isReverse ? currentCard.word : currentCard.meaning;
+    document.getElementById('cardExample').innerText = currentCard.example || '-';
+    document.getElementById('cardTranslation').innerText = currentCard.trans || '-';
+
+    // Oni Mode Setup
+    if (isOni && !isReverse) { 
+        document.getElementById('oniInputArea').classList.remove('hidden');
+        document.getElementById('oniInput').value = '';
+        document.getElementById('oniInput').focus();
+    }
+    
+    updateQueueCount();
+}
+
+function handleCardTap() {
+    if (isFlipped) return;
+    
+    isFlipped = true;
+    document.getElementById('flashcard').classList.add('flipped');
+    document.getElementById('revealControls').classList.add('hidden');
+    document.getElementById('evalControls').classList.remove('hidden');
+    
+    if (appState.settings.tts && !appState.settings.reverseMode && document.getElementById('ttsToggle').checked) {
+        speak(currentCard.word);
+    }
+}
+
+function processReview(quality) {
+    // Add to undo stack
+    appState.history.push({
+        card: JSON.parse(JSON.stringify(currentCard)),
+        queueSnapshot: [...appState.queue] // Heavy operation but safe
+    });
+    if (appState.history.length > 5) appState.history.shift();
+
+    // Schedule
+    scheduleCard(currentCard, quality);
+    
+    // Update Stats
+    const today = new Date().toISOString().split('T')[0];
+    appState.stats.daily[today] = (appState.stats.daily[today] || 0) + 1;
+    
+    loadNextCard();
+    updateDashboard();
+}
+
+function undoLastAction() {
+    if (appState.history.length === 0) return;
+    
+    const lastState = appState.history.pop();
+    
+    // Restore card to front of queue
+    appState.queue = lastState.queueSnapshot;
+    appState.queue.unshift(lastState.card); // Put back the card we just did
+    
+    // Re-render
+    loadNextCard();
+}
+
+/**
+ * FEATURES: MODES & UTILS
+ */
+function toggleShuffle() {
+    appState.settings.shuffle = !appState.settings.shuffle;
+    const btn = document.getElementById('shuffleBtn');
+    
+    if (appState.settings.shuffle) {
+        btn.innerHTML = '<i class="fas fa-random"></i> ランダム';
+        shuffleArray(appState.queue);
+    } else {
+        btn.innerHTML = '<i class="fas fa-sort-numeric-down"></i> 順に出題';
+        appState.queue.sort((a, b) => a.no - b.no);
+    }
+    saveData();
+}
+
+function toggleReverse() {
+    appState.settings.reverseMode = !appState.settings.reverseMode;
+    document.getElementById('reverseBtn').innerText = appState.settings.reverseMode ? '逆向き学習' : '通常モード';
+    loadNextCard(); // Reload view
+}
+
+function toggleOniMode() {
+    appState.settings.oniMode = document.getElementById('oniModeToggle').checked;
+    if(appState.settings.oniMode) {
+        // Oni implies Meaning -> Word
+        appState.settings.reverseMode = true;
+        document.getElementById('reverseBtn').innerText = '逆向き(鬼)';
+    }
+    saveData();
+}
+
+function toggleDarkMode() {
+    appState.settings.darkMode = !appState.settings.darkMode;
+    // Toggle Tailwind's dark mode class on html element
+    document.documentElement.classList.toggle('dark');
+    // Keep custom body class for other styles
+    document.body.classList.toggle('dark-mode');
+    
+    saveData();
+    updateCharts(); // Chart colors need update
+}
+
+function speak(text) {
+    if (!window.speechSynthesis) return;
+    const ut = new SpeechSynthesisUtterance(text);
+    ut.lang = 'en-US';
+    window.speechSynthesis.speak(ut);
+}
+
+function playTTS(e) {
+    e.stopPropagation();
+    if(document.getElementById('ttsToggle').checked) {
+        speak(currentCard.word);
+    }
+}
+
+/**
+ * DATA MANAGEMENT (CSV/LOCAL STORAGE)
+ */
+function handleFileImport(input) {
+    const file = input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => parseCSV(e.target.result);
+    reader.readAsText(file);
+}
+
+function handleTextImport() {
+    const text = document.getElementById('csvPasteArea').value;
+    parseCSV(text);
+}
+
+function parseCSV(text) {
+    const lines = text.split('\n');
+    let count = 0;
+    
+    lines.forEach(line => {
+        if (!line.trim() || line.startsWith('No')) return; // Skip header/empty
+        const parts = line.split(','); // Simple split
+        if (parts.length < 2) return;
+
+        const newCard = {
+            id: Date.now() + Math.random(),
+            no: parseInt(parts[0]) || 0,
+            word: parts[1]?.trim() || "",
+            meaning: parts[2]?.trim() || "",
+            example: parts[3]?.trim() || "",
+            trans: parts[4]?.trim() || "",
+            emoji: parts[5]?.trim() || "📝",
+            status: 'new',
+            nextReview: null,
+            interval: 0,
+            history: []
+        };
+        appState.cards.push(newCard);
+        count++;
+    });
+    
+    alert(`${count}語 インポートしました。`);
+    saveData();
+    renderDeckList();
+    prepareSession();
+    showSection('study');
+}
+
+function renderDeckList() {
+    const list = document.getElementById('deckList');
+    list.innerHTML = '';
+    appState.cards.slice(0, 50).forEach(c => { // Show max 50 preview
+        const div = document.createElement('div');
+        div.className = "flex justify-between p-2 border-b dark:border-gray-700";
+        div.innerHTML = `<span>${c.no}. ${c.word}</span> <span class="text-gray-500 dark:text-gray-400">${c.meaning}</span>`;
+        list.appendChild(div);
+    });
+    if(appState.cards.length > 50) {
+        list.innerHTML += `<div class="text-center text-gray-500 dark:text-gray-400 p-2">他 ${appState.cards.length - 50}件...</div>`;
+    }
+}
+
+function exportData() {
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appState));
+    const anchor = document.createElement('a');
+    anchor.setAttribute("href", dataStr);
+    anchor.setAttribute("download", "flashcards_backup_" + new Date().toISOString().slice(0,10) + ".json");
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+}
+
+function resetAllData() {
+    if(confirm("本当に全てのデータを消去しますか？")) {
+        localStorage.removeItem('uf_data');
+        location.reload();
+    }
+}
+
+function saveData() {
+    localStorage.setItem('uf_data', JSON.stringify(appState));
+}
+
+function loadData() {
+    const data = localStorage.getItem('uf_data');
+    if (data) {
+        const parsed = JSON.parse(data);
+        appState = { ...appState, ...parsed };
+        if(!appState.stats) appState.stats = { daily: {}, mastered: 0 };
+        // Ensure settings exist
+        if(!appState.settings.tts) appState.settings.tts = true;
+    }
+    renderDeckList();
+}
+
+/**
+ * STATS & VISUALS
+ */
+function checkStreak() {
+    const today = new Date().toISOString().split('T')[0];
+    const last = appState.settings.lastStudyDate;
+    if (last === today) return; 
+    // Simplified: recalculate based on history for accuracy
+    calculateStreak();
+}
+
+function calculateStreak() {
+    const dates = Object.keys(appState.stats.daily).sort().reverse();
+    let streak = 0;
+    let lastDate = null;
+
+    for (let dStr of dates) {
+        const d = new Date(dStr);
+        if (lastDate) {
+            const diff = (lastDate - d) / (1000 * 60 * 60 * 24);
+            if (diff === 1) streak++;
+            else if (diff > 1) break;
+        } else {
+            streak++; // Today or latest
+        }
+        lastDate = d;
+    }
+    appState.settings.streak = streak;
+    if(streak > 0) appState.settings.lastStudyDate = new Date().toISOString().split('T')[0];
+    renderStreak();
+}
+
+function renderStreak() {
+    const count = appState.settings.streak;
+    const el = document.getElementById('streakDisplay');
+    const txt = document.getElementById('streakCount');
+    txt.innerText = count;
+    
+    if (count >= 3) {
+        el.classList.add('fire-text');
+    } else {
+        el.classList.remove('fire-text');
+    }
+}
+
+function startStudyTimer() {
+    studyTimerInterval = setInterval(() => {
+        appState.settings.totalTimeSec++;
+        if (appState.settings.totalTimeSec % 60 === 0) saveData();
+    }, 1000);
+}
+
+function updateQueueCount() {
+    document.getElementById('queueCount').innerText = appState.queue.length;
+}
+
+function updateDashboard() {
+    // Time
+    const h = Math.floor(appState.settings.totalTimeSec / 3600);
+    const m = Math.floor((appState.settings.totalTimeSec % 3600) / 60);
+    document.getElementById('totalStudyTime').innerText = `${h}h ${m}m`;
+    document.getElementById('masteredCount').innerText = appState.stats.mastered;
+
+    updateCharts();
+}
+
+/**
+ * CHART.JS CONFIG
+ */
+let wChart = null;
+let dChart = null;
+
+function updateCharts() {
+    if(document.getElementById('statsSection').classList.contains('hidden')) return;
+
+    const ctx1 = document.getElementById('weeklyChart').getContext('2d');
+    const ctx2 = document.getElementById('distChart').getContext('2d');
+    // Check html class for dark mode
+    const isDark = document.documentElement.classList.contains('dark');
+    const color = isDark ? '#e2e8f0' : '#2d3748';
+
+    // Data Prep
+    const last7Days = [...Array(7)].map((_, i) => {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        return d.toISOString().split('T')[0];
+    }).reverse();
+    
+    const data7Days = last7Days.map(d => appState.stats.daily[d] || 0);
+
+    // Destroy old
+    if(wChart) wChart.destroy();
+    if(dChart) dChart.destroy();
+
+    // Weekly Chart
+    wChart = new Chart(ctx1, {
+        type: 'bar',
+        data: {
+            labels: last7Days.map(d => d.slice(5)), // MM-DD
+            datasets: [{
+                label: '学習カード数',
+                data: data7Days,
+                backgroundColor: '#3b82f6',
+                borderRadius: 4
+            }]
+        },
+        options: {
+            scales: {
+                y: { ticks: { color: color }, grid: { color: isDark ? '#374151' : '#e5e7eb' } },
+                x: { ticks: { color: color }, grid: { display: false } }
+            },
+            plugins: { legend: { display: false } },
+            maintainAspectRatio: false
+        }
+    });
+
+    // Distribution Chart
+    let counts = { new: 0, learning: 0, mastered: 0 };
+    appState.cards.forEach(c => {
+        if (c.status === 'mastered') counts.mastered++;
+        else if (c.status === 'new') counts.new++;
+        else counts.learning++;
+    });
+
+    dChart = new Chart(ctx2, {
+        type: 'doughnut',
+        data: {
+            labels: ['未学習', '学習中', '完了'],
+            datasets: [{
+                data: [counts.new, counts.learning, counts.mastered],
+                backgroundColor: ['#94a3b8', '#f59e0b', '#10b981'],
+                borderWidth: 0
+            }]
+        },
+        options: {
+             plugins: { legend: { labels: { color: color }, position: 'bottom' } },
+             cutout: '70%',
+             maintainAspectRatio: false
+        }
+    });
+}
+
+/**
+ * NAVIGATION
+ */
+function toggleMenu() {
+    const menu = document.getElementById('sideMenu');
+    const overlay = document.getElementById('menuOverlay');
+    const isOpen = !menu.classList.contains('-translate-x-full');
+    
+    if (isOpen) {
+        menu.classList.add('-translate-x-full');
+        overlay.classList.add('hidden');
+    } else {
+        menu.classList.remove('-translate-x-full');
+        overlay.classList.remove('hidden');
+    }
+}
+
+function showSection(id) {
+    document.getElementById('studySection').classList.add('hidden');
+    document.getElementById('statsSection').classList.add('hidden');
+    document.getElementById('decksSection').classList.add('hidden');
+    document.getElementById('settingsSection').classList.add('hidden');
+    
+    document.getElementById(id + 'Section').classList.remove('hidden');
+    
+    // 【修正1】学習セクションの場合のみホームボタンを表示
+    const homeBtn = document.getElementById('homeBtn');
+    if (id === 'study') {
+        homeBtn.classList.remove('hidden');
+    } else {
+        homeBtn.classList.add('hidden');
+    }
+
+    toggleMenu(); // Close menu
+    
+    if(id === 'stats') updateCharts();
+}
+
+// Helper for shuffling
+function shuffleArray(array) {
+    for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+    }
+}
+
+// Helper notifications
+function requestNotification() {
+    if (!("Notification" in window)) {
+        alert("このブラウザは通知に対応していません");
+    } else {
+        Notification.requestPermission().then(permission => {
+            if (permission === "granted") {
+                new Notification("学習通知", { body: "通知設定が完了しました！" });
+            }
+        });
+    }
+}
+</script>
+</body>
+</html>
